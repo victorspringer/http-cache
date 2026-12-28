@@ -496,6 +496,11 @@ func (c *Client) shareableSnapshot(header http.Header, exceeded bool) bool {
 	if exceeded {
 		return false
 	}
+	// A cookie is meant for one client, so a response that sets one must
+	// not reach another, from the cache or through singleflight.
+	if len(header.Values("Set-Cookie")) > 0 {
+		return false
+	}
 	if c.respectCacheControl {
 		cc := parseCacheControl(header.Get("Cache-Control"))
 		if cc.noStore || cc.noCache || cc.private {
@@ -729,6 +734,8 @@ func BytesToResponse(b []byte) Response {
 
 // decodeResponse returns a Response and any error from the gob decoder
 // so callers can distinguish empty/corrupt entries from zero-valued ones.
+// It also returns an error for entries that set a cookie: versions that
+// stored them may have left some in a persistent adapter.
 func decodeResponse(b []byte) (Response, error) {
 	var r Response
 	if len(b) == 0 {
@@ -737,6 +744,9 @@ func decodeResponse(b []byte) (Response, error) {
 	dec := gob.NewDecoder(bytes.NewReader(b))
 	if err := dec.Decode(&r); err != nil {
 		return Response{}, err
+	}
+	if len(r.Header.Values("Set-Cookie")) > 0 {
+		return r, errors.New("cache: stored response sets a cookie")
 	}
 	return r, nil
 }
@@ -918,7 +928,8 @@ func ClientWithStatusCodeFilter(filter func(int) bool) ClientOption {
 }
 
 // ClientWithSkipCacheResponseHeader sets a response header that prevents
-// successful responses from being stored.
+// successful responses from being stored. Responses with a Set-Cookie
+// header are never stored, with or without this option.
 func ClientWithSkipCacheResponseHeader(header string) ClientOption {
 	return func(c *Client) error {
 		c.skipCacheHeader = header
@@ -977,11 +988,11 @@ func ClientWithPurge() ClientOption {
 // key so the origin handler runs only once per cache-miss batch, also when
 // it fails. Waiting callers receive the leader's response unless it must
 // not reach another client: responses marked private, no-store or no-cache
-// (with ClientWithRespectCacheControl), responses carrying the
-// ClientWithSkipCacheResponseHeader header, and responses larger than
-// ClientWithMaxBodySize. In those cases each waiting caller runs its own
-// request. Defaults off so callers who depend on per-request handler
-// invocations are not surprised.
+// (with ClientWithRespectCacheControl), responses carrying a Set-Cookie
+// header or the ClientWithSkipCacheResponseHeader header, and responses
+// larger than ClientWithMaxBodySize. In those cases each waiting caller
+// runs its own request. Defaults off so callers who depend on per-request
+// handler invocations are not surprised.
 //
 // Requests containing the configured refresh query parameter bypass
 // singleflight. Requests with Cache-Control: no-cache also bypass it when

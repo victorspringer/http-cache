@@ -75,30 +75,28 @@ func TestMiddlewarePreservesMultiValuedHeaders(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	calls := 0
 	handler := client.Middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Add("Set-Cookie", "a=1; Path=/")
-		w.Header().Add("Set-Cookie", "b=2; Path=/")
+		calls++
 		w.Header().Add("Link", "</one>; rel=preload")
 		w.Header().Add("Link", "</two>; rel=preload")
 		w.Write([]byte("ok"))
 	}))
 
-	wantCookies := []string{"a=1; Path=/", "b=2; Path=/"}
 	wantLinks := []string{"</one>; rel=preload", "</two>; rel=preload"}
 
 	for i, label := range []string{"first", "cached"} {
-		r := httptest.NewRequest(http.MethodGet, "http://x/cookies", nil)
+		r := httptest.NewRequest(http.MethodGet, "http://x/links", nil)
 		w := httptest.NewRecorder()
 		handler.ServeHTTP(w, r)
 
-		gotCookies := w.Result().Header.Values("Set-Cookie")
-		if !reflect.DeepEqual(gotCookies, wantCookies) {
-			t.Errorf("%s response Set-Cookie = %#v, want %#v", label, gotCookies, wantCookies)
-		}
 		gotLinks := w.Result().Header.Values("Link")
 		if !reflect.DeepEqual(gotLinks, wantLinks) {
 			t.Errorf("%s response Link = %#v, want %#v", label, gotLinks, wantLinks)
 		}
 		_ = i
+	}
+	if calls != 1 {
+		t.Errorf("origin calls = %d, want 1 (the second response must come from the cache)", calls)
 	}
 }

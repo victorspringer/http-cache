@@ -20,10 +20,12 @@ func TestClientWithSingleflightSharingRules(t *testing.T) {
 		status       int
 		cacheControl string
 		skipCache    bool
+		setCookie    bool
 		shared       bool
 	}{
 		{name: "private", status: http.StatusOK, cacheControl: "private"},
 		{name: "skip header", status: http.StatusOK, skipCache: true},
+		{name: "set cookie", status: http.StatusOK, setCookie: true},
 		{name: "filtered status", status: http.StatusServiceUnavailable, shared: true},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -57,6 +59,9 @@ func TestClientWithSingleflightSharingRules(t *testing.T) {
 				}
 				if tt.skipCache {
 					w.Header().Set("X-Skip-Cache", "1")
+				}
+				if tt.setCookie {
+					w.Header().Set("Set-Cookie", "session="+r.Header.Get("X-User"))
 				}
 				w.WriteHeader(tt.status)
 				fmt.Fprint(w, "hello "+r.Header.Get("X-User"))
