@@ -498,7 +498,7 @@ func (c *Client) shareableSnapshot(header http.Header, exceeded bool) bool {
 	}
 	// A cookie is meant for one client, so a response that sets one must
 	// not reach another, from the cache or through singleflight.
-	if len(header.Values("Set-Cookie")) > 0 {
+	if setsCookie(header) {
 		return false
 	}
 	if c.respectCacheControl {
@@ -511,6 +511,17 @@ func (c *Client) shareableSnapshot(header http.Header, exceeded bool) bool {
 		return true
 	}
 	return header.Get(c.skipCacheHeader) == ""
+}
+
+// setsCookie matches the name in any case: a handler can write to the
+// header map without canonicalizing it, and clients still accept the cookie.
+func setsCookie(header http.Header) bool {
+	for name, values := range header {
+		if len(values) > 0 && strings.EqualFold(name, "Set-Cookie") {
+			return true
+		}
+	}
+	return false
 }
 
 // responseTTL returns the duration the middleware should keep this
@@ -745,7 +756,7 @@ func decodeResponse(b []byte) (Response, error) {
 	if err := dec.Decode(&r); err != nil {
 		return Response{}, err
 	}
-	if len(r.Header.Values("Set-Cookie")) > 0 {
+	if setsCookie(r.Header) {
 		return r, errors.New("cache: stored response sets a cookie")
 	}
 	return r, nil
