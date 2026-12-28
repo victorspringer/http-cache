@@ -64,13 +64,13 @@ func TestClientWithSingleflightSpillsLeaderResponse(t *testing.T) {
 				t.Fatal(err)
 			}
 			want := strings.Join(tt.chunks, "")
-			cookies := []string{"a=1; Path=/", "b=2; Path=/"}
+			links := []string{"</one>; rel=preload", "</two>; rel=preload"}
 			values := []string{"one", "two"}
 			var output *spillTestWriter
 			calls := 0
 			handler := client.Middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				calls++
-				w.Header()["Set-Cookie"] = cookies
+				w.Header()["Link"] = links
 				w.Header()["X-Values"] = values
 				w.Header().Set(cacheStatusCodeHeader, "499")
 				if tt.status != 0 {
@@ -103,7 +103,7 @@ func TestClientWithSingleflightSpillsLeaderResponse(t *testing.T) {
 					t.Errorf("response %d status writes = %d, want 1", i, output.headerWrites)
 				}
 				headers := output.Result().Header
-				if !reflect.DeepEqual(headers.Values("Set-Cookie"), cookies) || !reflect.DeepEqual(headers.Values("X-Values"), values) {
+				if !reflect.DeepEqual(headers.Values("Link"), links) || !reflect.DeepEqual(headers.Values("X-Values"), values) {
 					t.Errorf("response %d headers = %v", i, headers)
 				}
 				if headers.Get(cacheStatusCodeHeader) != "" {

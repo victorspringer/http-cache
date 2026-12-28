@@ -140,8 +140,19 @@ Available event types are `hit`, `miss`, `stale`, `refresh`, `store` and `purge`
 - `ClientWithExpiresHeader` writes the cached response expiration as an `Expires` header.
 - `ClientWithMaxBodySize(n)` caps the response body bytes the middleware will buffer and cache. Responses larger than `n` are still streamed to the client untouched, but their buffered copy is dropped and the entry is not stored. Recommended for any endpoint that can emit large payloads (downloads, streaming responses).
 
+### Cookies and signed-in users
+Responses with a `Set-Cookie` header are never stored or shared, because a cookie is meant for one client. A route that sets a cookie on every response is therefore not cached.
+
+If your application renews a session cookie on every response, put the session middleware outside the cache, so that the cookie is not part of the response the cache sees:
+
+```go
+http.Handle("/products", sessionMiddleware(cacheClient.Middleware(handler)))
+```
+
+The cache does not look at the `Cookie` or `Authorization` request headers, nor at the `Vary` response header. Only cache pages that are the same for everybody: exclude personalized ones with `ClientWithSkipCacheURIPathRegex`, or add the request headers they depend on to the cache key with `ClientWithVaryHeaders`.
+
 ### Cache stampede protection
-`ClientWithSingleflight` coalesces concurrent misses for the same cache key so the origin handler runs only once per stampede, also when it is failing. Waiting callers receive the leader's response unless it must not reach another client: responses marked `private`, `no-store` or `no-cache` (with `ClientWithRespectCacheControl`), responses carrying the `ClientWithSkipCacheResponseHeader` header, and responses larger than `ClientWithMaxBodySize`. In those cases each waiting caller runs its own request. Disabled by default - opt in if your origin is expensive enough that an N-way concurrent miss is a real concern.
+`ClientWithSingleflight` coalesces concurrent misses for the same cache key so the origin handler runs only once per stampede, also when it is failing. Waiting callers receive the leader's response unless it must not reach another client: responses marked `private`, `no-store` or `no-cache` (with `ClientWithRespectCacheControl`), responses carrying a `Set-Cookie` header or the `ClientWithSkipCacheResponseHeader` header, and responses larger than `ClientWithMaxBodySize`. In those cases each waiting caller runs its own request. Disabled by default - opt in if your origin is expensive enough that an N-way concurrent miss is a real concern.
 
 Requests containing the query parameter configured by `ClientWithRefreshKey` bypass singleflight. Requests with `Cache-Control: no-cache` also bypass it when `ClientWithRespectCacheControl` is enabled. These requests run the origin handler independently and can still store cacheable responses.
 
